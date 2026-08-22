@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI语音识别</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes pulse-ring {
+      0% { transform: scale(1); opacity: 0.6; }
+      100% { transform: scale(1.5); opacity: 0; }
+    }
+    .recording::after {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 50%;
+      border: 3px solid rgba(239, 68, 68, 0.6);
+      animation: pulse-ring 1.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes wave {
+      0%, 100% { height: 6px; }
+      50% { height: 28px; }
+    }
+    .wave-bar { animation: wave 0.7s ease-in-out infinite; }
+    .wave-bar:nth-child(2) { animation-delay: 0.1s; }
+    .wave-bar:nth-child(3) { animation-delay: 0.2s; }
+    .wave-bar:nth-child(4) { animation-delay: 0.3s; }
+    .wave-bar:nth-child(5) { animation-delay: 0.4s; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-in { animation: fadeIn 0.35s ease-out; }
+
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .shimmer {
+      background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+    }
+
+    .result-card { transition: box-shadow 0.3s ease; }
+    .result-card:hover { box-shadow: 0 8px 30px rgba(0,0,0,0.08); }
+
+    textarea:focus { box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15); }
+
+    .btn-action {
+      transition: all 0.2s ease;
+    }
+    .btn-action:active { transform: scale(0.96); }
+
+    /* 滚动条美化 */
+    .history-scroll::-webkit-scrollbar { width: 4px; }
+    .history-scroll::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <!-- 顶部导航 -->
+  <nav class="bg-white border-b border-gray-200 sticky top-0 z-10">
+    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center space-x-2">
+        <div class="w-8 h-8 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-lg flex items-center justify-center">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-14 0m14 0a7 7 0 01-14 0m14 0v1a7 7 0 01-14 0v-1m7 8v3m-4 0h8m-4-16a3 3 0 00-3 3v4a3 3 0 006 0V5a3 3 0 00-3-3z"/>
+          </svg>
+        </div>
+        <h1 class="text-lg font-bold text-gray-800">AI语音识别</h1>
+      </div>
+      <span class="text-xs text-gray-400 bg-gray-100 px-2 py-1 rounded-full">免费 · 实时</span>
+    </div>
+  </nav>
+
+  <div class="max-w-2xl mx-auto px-4 py-6">
+    <!-- 不支持提示 -->
+    <div id="unsupportedMsg" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6 text-center fade-in">
+      <div class="flex items-center justify-center space-x-2 text-amber-700">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+        <p>您的浏览器不支持语音识别，请使用 Chrome 或 Edge</p>
+      </div>
+    </div>
+
+    <!-- 录音区域 -->
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 mb-6 text-center">
+      <!-- 录音按钮 120px -->
+      <div class="flex justify-center mb-6">
+        <button id="recordBtn" class="relative w-[120px] h-[120px] rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-lg hover:shadow-xl transform hover:scale-105 active:scale-95 transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-indigo-200">
+          <div class="flex items-center justify-center h-full">
+            <svg id="micIcon" class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-14 0m14 0a7 7 0 01-14 0m14 0v1a7 7 0 01-14 0v-1m7 8v3m-4 0h8m-4-16a3 3 0 00-3 3v4a3 3 0 006 0V5a3 3 0 00-3-3z"/>
+            </svg>
+            <svg id="stopIcon" class="w-12 h-12 hidden" fill="currentColor" viewBox="0 0 24 24">
+              <rect x="6" y="6" width="12" height="12" rx="2"/>
+            </svg>
+          </div>
+        </button>
+      </div>
+
+      <!-- 状态文字 -->
+      <div id="statusText" class="text-gray-500 text-sm mb-3">点击按钮开始录音</div>
+
+      <!-- 波形动画 -->
+      <div id="waveContainer" class="hidden flex justify-center items-end space-x-[3px] h-7 mb-3">
+        <div class="wave-bar w-[3px] bg-indigo-400 rounded-full"></div>
+        <div class="wave-bar w-[3px] bg-indigo-400 rounded-full"></div>
+        <div class="wave-bar w-[3px] bg-indigo-400 rounded-full"></div>
+        <div class="wave-bar w-[3px] bg-indigo-400 rounded-full"></div>
+        <div class="wave-bar w-[3px] bg-indigo-400 rounded-full"></div>
+      </div>
+
+      <!-- 计时器 -->
+      <div id="timer" class="hidden text-2xl font-mono font-bold text-indigo-600 mb-2">00:00</div>
+    </div>
+
+    <!-- 实时识别 -->
+    <div id="liveSection" class="hidden mb-6 fade-in">
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center space-x-2">
+            <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+            <h2 class="text-sm font-semibold text-gray-700">实时识别中</h2>
+          </div>
+          <span class="text-xs text-gray-400">中文</span>
+        </div>
+        <div id="liveText" class="min-h-[56px] p-4 bg-gray-50 rounded-xl text-gray-700 text-base leading-relaxed"></div>
+      </div>
+    </div>
+
+    <!-- 识别结果 -->
+    <div id="resultSection" class="hidden mb-6 fade-in">
+      <div class="result-card bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-gray-700 flex items-center space-x-2">
+            <svg class="w-4 h-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+            </svg>
+            <span>识别结果</span>
+          </h2>
+          <span id="charCount" class="text-xs text-gray-400">0 字</span>
+        </div>
+        <textarea id="resultText" class="w-full h-36 p-4 bg-gray-50 border-0 rounded-xl text-gray-700 text-base leading-relaxed resize-none focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-100 transition-all" placeholder="识别结果将显示在这里..."></textarea>
+        <div class="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
+          <div class="flex space-x-2">
+            <button id="clearResultBtn" class="btn-action px-3 py-1.5 text-sm text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors">
+              清除
+            </button>
+          </div>
+          <button id="copyBtn" class="btn-action flex items-center space-x-1.5 px-4 py-2 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 transition-colors text-sm font-medium">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+            </svg>
+            <span id="copyText">复制</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 历史记录 -->
+    <div id="historySection" class="hidden fade-in">
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-sm font-semibold text-gray-700 flex items-center space-x-2">
+            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            <span>历史记录</span>
+            <span id="historyCount" class="text-xs text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full">0</span>
+          </h2>
+          <button id="clearHistoryBtn" class="text-xs text-red-400 hover:text-red-600 transition-colors">清空</button>
+        </div>
+        <div id="historyList" class="space-y-2 max-h-80 overflow-y-auto history-scroll">
+        </div>
+      </div>
+    </div>
+
+    <!-- 历史详情弹窗 -->
+    <div id="detailModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div class="absolute inset-0 bg-black/40 backdrop-blur-sm" id="detailOverlay"></div>
+      <div class="relative bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[80vh] flex flex-col fade-in">
+        <div class="flex items-center justify-between p-5 border-b border-gray-100">
+          <div>
+            <h3 class="font-semibold text-gray-800">识别详情</h3>
+            <p id="detailTime" class="text-xs text-gray-400 mt-0.5"></p>
+          </div>
+          <button id="closeDetailBtn" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 transition-colors">
+            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+        <div class="p-5 overflow-y-auto flex-1">
+          <p id="detailText" class="text-gray-700 text-base leading-relaxed whitespace-pre-wrap"></p>
+        </div>
+        <div class="flex items-center justify-end space-x-2 p-4 border-t border-gray-100">
+          <button id="detailCopyBtn" class="btn-action flex items-center space-x-1.5 px-4 py-2 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 transition-colors text-sm font-medium">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+            </svg>
+            <span>复制</span>
+          </button>
+          <button id="detailReuseBtn" class="btn-action flex items-center space-x-1.5 px-4 py-2 bg-green-50 text-green-600 rounded-lg hover:bg-green-100 transition-colors text-sm font-medium">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+            </svg>
+            <span>使用此文本</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部提示 -->
+    <div class="text-center mt-8 mb-4">
+      <p class="text-xs text-gray-400">基于浏览器 Web Speech API · 数据仅在本地处理</p>
+    </div>
+  </div>
+
+  <script>
+    // 全局变量
+    let recognition = null;
+    let isRecording = false;
+    let finalTranscript = '';
+    let history = [];
+    let timerInterval = null;
+    let seconds = 0;
+
+    // DOM元素
+    const recordBtn = document.getElementById('recordBtn');
+    const micIcon = document.getElementById('micIcon');
+    const stopIcon = document.getElementById('stopIcon');
+    const statusText = document.getElementById('statusText');
+    const waveContainer = document.getElementById('waveContainer');
+    const timer = document.getElementById('timer');
+    const liveSection = document.getElementById('liveSection');
+    const liveText = document.getElementById('liveText');
+    const resultSection = document.getElementById('resultSection');
+    const resultText = document.getElementById('resultText');
+    const charCount = document.getElementById('charCount');
+    const copyBtn = document.getElementById('copyBtn');
+    const copyText = document.getElementById('copyText');
+    const clearResultBtn = document.getElementById('clearResultBtn');
+    const historySection = document.getElementById('historySection');
+    const historyList = document.getElementById('historyList');
+    const historyCount = document.getElementById('historyCount');
+    const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+    const unsupportedMsg = document.getElementById('unsupportedMsg');
+    const detailModal = document.getElementById('detailModal');
+    const detailOverlay = document.getElementById('detailOverlay');
+    const detailTime = document.getElementById('detailTime');
+    const detailText = document.getElementById('detailText');
+    const detailCopyBtn = document.getElementById('detailCopyBtn');
+    const detailReuseBtn = document.getElementById('detailReuseBtn');
+    const closeDetailBtn = document.getElementById('closeDetailBtn');
+    let currentDetailIndex = -1;
+
+    // 计时器
+    function startTimer() {
+      seconds = 0;
+      timer.classList.remove('hidden');
+      updateTimerDisplay();
+      timerInterval = setInterval(() => {
+        seconds++;
+        updateTimerDisplay();
+      }, 1000);
+    }
+
+    function stopTimer() {
+      clearInterval(timerInterval);
+      timer.classList.add('hidden');
+    }
+
+    function updateTimerDisplay() {
+      const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+      const s = String(seconds % 60).padStart(2, '0');
+      timer.textContent = `${m}:${s}`;
+    }
+
+    // 更新字数统计
+    function updateCharCount() {
+      const len = resultText.value.length;
+      charCount.textContent = `${len} 字`;
+    }
+
+    // 检查浏览器支持
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      unsupportedMsg.classList.remove('hidden');
+      recordBtn.disabled = true;
+      recordBtn.classList.add('opacity-50', 'cursor-not-allowed');
+    } else {
+      recognition = new SpeechRecognition();
+      recognition.lang = 'zh-CN';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+
+      recognition.onresult = (event) => {
+        let interimTranscript = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const transcript = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalTranscript += transcript;
+          } else {
+            interimTranscript += transcript;
+          }
+        }
+        let html = finalTranscript;
+        if (interimTranscript) {
+          html += '<span class="text-gray-400 italic">' + interimTranscript + '</span>';
+        }
+        liveText.innerHTML = html;
+        liveSection.classList.remove('hidden');
+      };
+
+      recognition.onerror = (event) => {
+        console.error('语音识别错误:', event.error);
+        if (event.error === 'no-speech') {
+          statusText.textContent = '未检测到语音，请重试';
+        } else if (event.error === 'audio-capture') {
+          showError('无法访问麦克风，请检查权限设置');
+        } else if (event.error === 'not-allowed') {
+          showError('麦克风权限被拒绝，请在浏览器设置中允许');
+        } else {
+          showError('识别出错: ' + event.error);
+        }
+      };
+
+      recognition.onend = () => {
+        if (isRecording) {
+          try { recognition.start(); } catch (e) {}
+        }
+      };
+    }
+
+    // 历史记录
+    function loadHistory() {
+      const saved = localStorage.getItem('speechRecognitionHistory');
+      if (saved) {
+        history = JSON.parse(saved);
+        renderHistory();
+      }
+    }
+
+    function saveHistory() {
+      localStorage.setItem('speechRecognitionHistory', JSON.stringify(history));
+    }
+
+    function renderHistory() {
+      historyCount.textContent = history.length;
+      if (history.length === 0) {
+        historySection.classList.add('hidden');
+        return;
+      }
+      historySection.classList.remove('hidden');
+      historyList.innerHTML = history.map((item, index) => `
+        <div class="group p-3 bg-gray-50 rounded-xl hover:bg-indigo-50 cursor-pointer transition-colors fade-in" data-index="${index}">
+          <div class="flex justify-between items-start mb-1.5">
+            <span class="text-xs text-gray-400">${new Date(item.timestamp).toLocaleString('zh-CN')}</span>
+            <button onclick="event.stopPropagation(); deleteHistory(${index})" class="opacity-0 group-hover:opacity-100 text-xs text-red-400 hover:text-red-600 transition-all px-1.5 py-0.5 rounded hover:bg-red-50">删除</button>
+          </div>
+          <p class="text-sm text-gray-700 leading-relaxed line-clamp-3">${item.text}</p>
+        </div>
+      `).join('');
+
+      // 绑定点击事件查看详情
+      historyList.querySelectorAll('[data-index]').forEach(el => {
+        el.addEventListener('click', () => showDetail(parseInt(el.dataset.index)));
+      });
+    }
+
+    function deleteHistory(index) {
+      history.splice(index, 1);
+      saveHistory();
+      renderHistory();
+    }
+
+    // 显示详情弹窗
+    function showDetail(index) {
+      currentDetailIndex = index;
+      const item = history[index];
+      detailTime.textContent = new Date(item.timestamp).toLocaleString('zh-CN');
+      detailText.textContent = item.text;
+      detailModal.classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeDetail() {
+      detailModal.classList.add('hidden');
+      document.body.style.overflow = '';
+      currentDetailIndex = -1;
+    }
+
+    closeDetailBtn.addEventListener('click', closeDetail);
+    detailOverlay.addEventListener('click', closeDetail);
+
+    detailCopyBtn.addEventListener('click', async () => {
+      const text = detailText.textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        // fallback
+      }
+      detailCopyBtn.querySelector('span').textContent = '已复制';
+      setTimeout(() => { detailCopyBtn.querySelector('span').textContent = '复制'; }, 2000);
+    });
+
+    detailReuseBtn.addEventListener('click', () => {
+      const text = detailText.textContent;
+      resultText.value = text;
+      updateCharCount();
+      resultSection.classList.remove('hidden');
+      closeDetail();
+      resultSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+
+    clearHistoryBtn.addEventListener('click', () => {
+      if (confirm('确定要清空所有历史记录吗？')) {
+        history = [];
+        saveHistory();
+        renderHistory();
+      }
+    });
+
+    // 开始录音
+    function startRecording() {
+      try {
+        finalTranscript = '';
+        liveText.innerHTML = '';
+        recognition.start();
+        isRecording = true;
+
+        recordBtn.classList.add('recording', 'from-red-500', 'to-rose-600');
+        recordBtn.classList.remove('from-indigo-500', 'to-purple-600');
+        micIcon.classList.add('hidden');
+        stopIcon.classList.remove('hidden');
+        waveContainer.classList.remove('hidden');
+        statusText.textContent = '正在聆听...';
+        statusText.classList.add('text-red-500');
+        startTimer();
+
+        // 隐藏之前的结果
+        resultSection.classList.add('hidden');
+        liveSection.classList.add('hidden');
+
+      } catch (error) {
+        console.error('启动识别失败:', error);
+        showError('无法启动语音识别，请刷新页面重试');
+      }
+    }
+
+    // 停止录音
+    function stopRecording() {
+      isRecording = false;
+      recognition.stop();
+      stopTimer();
+
+      recordBtn.classList.remove('recording', 'from-red-500', 'to-rose-600');
+      recordBtn.classList.add('from-indigo-500', 'to-purple-600');
+      micIcon.classList.remove('hidden');
+      stopIcon.classList.add('hidden');
+      waveContainer.classList.add('hidden');
+      statusText.classList.remove('text-red-500');
+
+      if (finalTranscript.trim()) {
+        statusText.textContent = '识别完成';
+        statusText.classList.add('text-green-600');
+
+        const text = finalTranscript.trim();
+        resultSection.classList.remove('hidden');
+        resultText.value = text;
+        updateCharCount();
+
+        // 自动保存到历史记录
+        history.unshift({ text, timestamp: Date.now() });
+        saveHistory();
+        renderHistory();
+      } else {
+        statusText.textContent = '未识别到内容，请重试';
+      }
+    }
+
+    recordBtn.addEventListener('click', () => {
+      if (!isRecording) {
+        startRecording();
+      } else {
+        stopRecording();
+      }
+    });
+
+    // 复制
+    copyBtn.addEventListener('click', async () => {
+      const text = resultText.value.trim();
+      if (!text) return;
+
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        resultText.select();
+        document.execCommand('copy');
+      }
+
+      copyText.textContent = '已复制';
+      copyBtn.classList.add('bg-indigo-100');
+      setTimeout(() => {
+        copyText.textContent = '复制';
+        copyBtn.classList.remove('bg-indigo-100');
+      }, 2000);
+    });
+
+    // 清除结果
+    clearResultBtn.addEventListener('click', () => {
+      resultText.value = '';
+      updateCharCount();
+      resultSection.classList.add('hidden');
+      statusText.textContent = '点击按钮开始录音';
+      statusText.classList.remove('text-green-600');
+    });
+
+    // 字数统计实时更新
+    resultText.addEventListener('input', updateCharCount);
+
+    // 错误提示
+    function showError(message) {
+      statusText.textContent = message;
+      statusText.classList.remove('text-green-600');
+      statusText.classList.add('text-red-500');
+
+      setTimeout(() => {
+        if (!isRecording) {
+          statusText.textContent = '点击按钮开始录音';
+          statusText.classList.remove('text-red-500');
+        }
+      }, 3000);
+    }
+
+    // 初始化
+    loadHistory();
+  </script>
+</body>
+</html>
